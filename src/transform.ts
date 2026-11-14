@@ -75,7 +75,22 @@ export function getTransformFilter(options: TransformerOptions = {}): {
  */
 async function loadParseSync(): Promise<typeof import("oxc-parser").parseSync> {
   try {
-    return (await import("oxc-parser")).parseSync;
+    const { parseSync, rawTransferSupported } = await import("oxc-parser");
+    if (!rawTransferSupported?.()) {
+      return parseSync;
+    }
+    // raw transfer skips serialising the AST to JSON and back, which is several times faster
+    return (filename, sourceText, options) => {
+      try {
+        return parseSync(filename, sourceText, {
+          ...options,
+          experimentalRawTransfer: true,
+        });
+      } catch {
+        // the raw transfer buffer could not be allocated, or the source is too long for it
+        return parseSync(filename, sourceText, options);
+      }
+    };
   } catch (oxcError) {
     try {
       return (await import("rolldown/utils"))
