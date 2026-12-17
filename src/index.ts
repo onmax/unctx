@@ -72,6 +72,7 @@ export function createContext<T = any>(
 ): UseContext<T> {
   let currentInstance: T | undefined;
   let isSingleton = false;
+  const activeCalls: T[] = [];
 
   const checkConflict = (instance: T | undefined) => {
     if (currentInstance && currentInstance !== instance) {
@@ -150,7 +151,11 @@ export function createContext<T = any>(
       }
     },
     async callAsync(instance: T, callback) {
-      const previousInstance = currentInstance;
+      // A finished call can leave its instance behind, so only a running one is restored
+      const previousInstance = activeCalls.includes(currentInstance as T)
+        ? currentInstance
+        : undefined;
+      activeCalls.push(instance);
       currentInstance = instance;
       const onRestore: OnAsyncRestore = () => {
         currentInstance = instance;
@@ -166,6 +171,7 @@ export function createContext<T = any>(
         return await r;
       } finally {
         asyncHandlers.delete(onLeave);
+        activeCalls.splice(activeCalls.indexOf(instance), 1);
       }
     },
   };
