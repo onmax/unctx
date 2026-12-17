@@ -72,7 +72,7 @@ export function createContext<T = any>(
 ): UseContext<T> {
   let currentInstance: T | undefined;
   let isSingleton = false;
-  const activeCalls: T[] = [];
+  let callAsyncDepth = 0;
 
   const checkConflict = (instance: T | undefined) => {
     if (currentInstance && currentInstance !== instance) {
@@ -151,11 +151,8 @@ export function createContext<T = any>(
       }
     },
     async callAsync(instance: T, callback) {
-      // A finished call can leave its instance behind, so only a running one is restored
-      const previousInstance = activeCalls.includes(currentInstance as T)
-        ? currentInstance
-        : undefined;
-      activeCalls.push(instance);
+      // Outside a running callback, `currentInstance` is left over from a suspended or finished call
+      const previousInstance = callAsyncDepth > 0 ? currentInstance : undefined;
       currentInstance = instance;
       const onRestore: OnAsyncRestore = () => {
         currentInstance = instance;
@@ -164,14 +161,19 @@ export function createContext<T = any>(
         currentInstance === instance ? onRestore : undefined;
       asyncHandlers.add(onLeave);
       try {
-        const r = als ? als.run(_wrapInstance(instance), callback) : callback();
-        if (!isSingleton) {
-          currentInstance = previousInstance;
+        callAsyncDepth++;
+        let r: ReturnType<typeof callback>;
+        try {
+          r = als ? als.run(_wrapInstance(instance), callback) : callback();
+        } finally {
+          callAsyncDepth--;
+          if (!isSingleton) {
+            currentInstance = previousInstance;
+          }
         }
         return await r;
       } finally {
         asyncHandlers.delete(onLeave);
-        activeCalls.splice(activeCalls.indexOf(instance), 1);
       }
     },
   };
